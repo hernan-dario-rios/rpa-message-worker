@@ -4,8 +4,8 @@ services:
     container_name: rpa-rabbitmq
     restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Define RABBITMQ_USER en .env}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Define RABBITMQ_PASS en .env}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Define RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Define RABBITMQ_PASS}
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -22,9 +22,9 @@ services:
     container_name: rpa-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:?Define POSTGRES_USER en .env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
-      POSTGRES_DB: ${POSTGRES_DB:?Define POSTGRES_DB en .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Define POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?Define POSTGRES_DB}
     ports:
       - "5432:5432"
     healthcheck:
@@ -48,7 +48,31 @@ services:
       postgres:
         condition: service_healthy
     env_file:
-      - .env
+      - path: .env
+        required: false
+    environment:
+      - APP_NAME
+      - ENVIRONMENT
+      - LOG_LEVEL
+      - RABBITMQ_USER
+      - RABBITMQ_PASS
+      - POSTGRES_USER
+      - POSTGRES_PASSWORD
+      - POSTGRES_DB
+      - RABBITMQ_URL
+      - RABBITMQ_QUEUE
+      - RABBITMQ_DLQ_EXCHANGE
+      - RABBITMQ_DLQ_QUEUE
+      - DATABASE_URL
+      - API_BASE_URL
+      - API_TIMEOUT_SECONDS
+      - RETRY_MAX_ATTEMPTS
+      - RETRY_BASE_DELAY_SECONDS
+      - RETRY_MAX_DELAY_SECONDS
+      - HEALTH_HOST
+      - HEALTH_PORT
+      - DASHBOARD_USER
+      - DASHBOARD_PASSWORD
     ports:
       - "8000:8000"
 

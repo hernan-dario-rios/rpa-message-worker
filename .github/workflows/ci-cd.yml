@@ -38,21 +38,29 @@ jobs:
     steps:
       - name: Desplegar por SSH en EC2
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           port: 22
+          envs: ENV_FILE
           script: |
             set -e
             cd ${{ secrets.EC2_APP_DIR }}
             git fetch origin main
             git reset --hard origin/main
 
-            if [ ! -f .env ]; then
-              echo "ERROR: No existe el archivo .env en ${{ secrets.EC2_APP_DIR }}"
+            if [ -z "$ENV_FILE" ]; then
+              echo "ERROR: El secret ENV_FILE está vacío o no fue configurado."
               exit 1
             fi
+
+            # Cargar variables en memoria sin escribir archivo .env en disco
+            set -a
+            source <(printf '%s\n' "$ENV_FILE" | tr -d '\r')
+            set +a
 
             docker compose up -d --build --remove-orphans
             docker image prune -f
