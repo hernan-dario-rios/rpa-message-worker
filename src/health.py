@@ -89,6 +89,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="links">
         <a href="/health/live" target="_blank">/health/live</a>
         <a href="/health/ready" target="_blank">/health/ready</a>
+        <a href="/metrics" target="_blank">/metrics</a>
       </div>
     </header>
 
@@ -354,7 +355,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
 
 class HealthServer:
-    """Servidor HTTP liviano para health checks (/health/*) y mini-dashboard protegido (/)."""
+    """Servidor HTTP liviano para health checks (/health/*), métricas (/metrics) y mini-dashboard (/)."""
 
     def __init__(
         self,
@@ -457,6 +458,58 @@ class HealthServer:
                     raise ValueError("El payload JSON debe ser un objeto")
                 return payload
 
+            def _build_prometheus_metrics(self) -> str:
+                """Genera las métricas en formato de exposición estándar de Prometheus."""
+                try:
+                    rabbit_ok = 1 if check_rabbitmq() else 0
+                except Exception:
+                    rabbit_ok = 0
+
+                try:
+                    db_ok = 1 if check_database() else 0
+                except Exception:
+                    db_ok = 0
+
+                counts = (get_metrics() or {}).get("counts", {}) if get_metrics is not None else {}
+                processed = int(counts.get("processed", 0))
+                duplicates = int(counts.get("duplicates", 0))
+                business_errors = int(counts.get("business_errors", 0))
+                technical_errors = int(counts.get("technical_errors", 0))
+                total_errors = int(counts.get("total_errors", business_errors + technical_errors))
+
+                postgres_total = 0
+                if count_posts is not None:
+                    try:
+                        postgres_total = int(count_posts())
+                    except Exception:
+                        postgres_total = 0
+
+                lines = [
+                    "# HELP rpa_worker_up Indica si el servicio RPA Message Worker está activo (1=activo).",
+                    "# TYPE rpa_worker_up gauge",
+                    "rpa_worker_up 1",
+                    "# HELP rpa_worker_rabbitmq_up Estado de conexión con RabbitMQ (1=conectado, 0=desconectado).",
+                    "# TYPE rpa_worker_rabbitmq_up gauge",
+                    f"rpa_worker_rabbitmq_up {rabbit_ok}",
+                    "# HELP rpa_worker_database_up Estado de conexión con PostgreSQL (1=conectado, 0=desconectado).",
+                    "# TYPE rpa_worker_database_up gauge",
+                    f"rpa_worker_database_up {db_ok}",
+                    "# HELP rpa_worker_messages_total Total de mensajes procesados por estado en la sesión actual.",
+                    "# TYPE rpa_worker_messages_total counter",
+                    f'rpa_worker_messages_total{{status="processed"}} {processed}',
+                    f'rpa_worker_messages_total{{status="duplicate"}} {duplicates}',
+                    f'rpa_worker_messages_total{{status="business_error"}} {business_errors}',
+                    f'rpa_worker_messages_total{{status="technical_error"}} {technical_errors}',
+                    "# HELP rpa_worker_errors_total Total de mensajes enviados a DLQ (negocio + técnicos).",
+                    "# TYPE rpa_worker_errors_total counter",
+                    f"rpa_worker_errors_total {total_errors}",
+                    "# HELP rpa_worker_postgres_posts_total Total de registros únicos persistidos en PostgreSQL.",
+                    "# TYPE rpa_worker_postgres_posts_total gauge",
+                    f"rpa_worker_postgres_posts_total {postgres_total}",
+                    "",
+                ]
+                return "\n".join(lines)
+
             def do_GET(self) -> None:  # noqa: N802
                 if self.path == "/health/live":
                     self._send_json(HTTPStatus.OK, {"status": "alive"})
@@ -486,6 +539,15 @@ class HealthServer:
                                 "database": db_ok,
                             },
                         },
+                    )
+                    return
+
+                if self.path == "/metrics":
+                    metrics_text = self._build_prometheus_metrics()
+                    self._send_text(
+                        HTTPStatus.OK,
+                        metrics_text,
+                        "text/plain; version=0.0.4; charset=utf-8",
                     )
                     return
 
@@ -602,6 +664,19 @@ class HealthServer:
                 body = html.encode("utf-8")
                 self.send_response(status_code.value)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _send_text(
+                self,
+                status_code: HTTPStatus,
+                text: str,
+                content_type: str = "text/plain; charset=utf-8",
+            ) -> None:
+                body = text.encode("utf-8")
+                self.send_response(status_code.value)
+                self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
